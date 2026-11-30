@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fogmap"
 version = "0.1.0"
-description = "Reversible non-linear document scrambler and 100% lossless restorer with encrypted RestoreMap support."
+description = "Reversible non-linear prose scrambler with optional encrypted RestoreMap support."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -16,6 +16,9 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
     "mypy>=1.10.0",
+]
+release = [
+    "pyinstaller>=6.10.0",
 ]
 
 [project.scripts]

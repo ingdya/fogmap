@@ -22,6 +22,7 @@
 - [작동 방식](#작동-방식)
 - [실제 변환 예시](#실제-변환-예시)
 - [설치](#설치)
+- [Windows 실행 파일](#windows-실행-파일)
 - [CLI 사용법](#cli-사용법)
 - [Python 라이브러리 사용법](#python-라이브러리-사용법)
 - [연상 교란 강도](#연상-교란-강도)
@@ -143,6 +144,22 @@ uv pip install -e ".[dev]"
 ```
 
 설치 후 `fogmap` CLI 또는 `python -m fogmap` 으로 실행합니다.
+
+---
+
+## Windows 실행 파일
+
+[GitHub Releases](https://github.com/ingdya/fogmap/releases)에서 GUI와 CLI 실행 파일을 내려받을 수 있습니다.
+
+- **Fogmap-Playground-GUI.exe** — 원문과 변환문을 나란히 보고, 강도와 Seed를 바꿔 결과를 비교합니다. 원문 복원 후 변환문 또는 복원문을 UTF-8 텍스트로 저장할 수 있습니다.
+- **Fogmap-Playground-CLI.exe** — 설치 없이 기존 `encode`, `decode`, `verify` 명령을 실행합니다.
+
+다음 버전을 릴리스할 때는 `pyproject.toml`의 버전을 올리고 같은 버전의 `v` 태그를 푸시합니다. GitHub Actions가 Windows용 두 실행 파일을 빌드해 Release에 첨부합니다. 예: `v0.2.0`.
+
+```powershell
+.\Fogmap-Playground-CLI.exe encode .\report.txt --out .\scrambled.txt --map-out .\restore.map.json --level 2
+.\Fogmap-Playground-CLI.exe decode .\scrambled.txt --map .\restore.map.json --out .\restored.txt
+```
 
 ---
 
