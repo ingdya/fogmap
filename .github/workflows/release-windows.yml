@@ -39,7 +39,7 @@ jobs:
           --name Fogmap-Playground-GUI --paths src
           --specpath build/spec --workpath build/work-gui --distpath dist
           --collect-all cryptography packaging/gui_entry.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: fogmap-playground-windows
           path: dist/*.exe
@@ -54,7 +54,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: fogmap-playground-windows
           path: dist
