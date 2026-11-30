@@ -27,6 +27,8 @@ jobs:
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag must match pyproject.toml version: v$version" }
       - name: Install release dependencies
         run: python -m pip install --upgrade pip && python -m pip install ".[release]"
+      - name: Verify the Windows Tk runtime
+        run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); root.update(); root.destroy()"
       - name: Build CLI executable
         run: >-
           python -m PyInstaller --noconfirm --clean --onefile
@@ -39,6 +41,15 @@ jobs:
           --name Fogmap-Playground-GUI --paths src
           --specpath build/spec --workpath build/work-gui --distpath dist
           --collect-all cryptography packaging/gui_entry.py
+      - name: Smoke test packaged applications
+        shell: pwsh
+        run: |
+          & .\dist\Fogmap-Playground-CLI.exe --help
+          $gui = Start-Process -FilePath .\dist\Fogmap-Playground-GUI.exe -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 5
+          $gui.Refresh()
+          if ($gui.HasExited) { throw "GUI executable exited during startup with code $($gui.ExitCode)" }
+          Stop-Process -Id $gui.Id -Force
       - uses: actions/upload-artifact@v6
         with:
           name: fogmap-playground-windows
