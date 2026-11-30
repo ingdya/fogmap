@@ -30,3 +30,9 @@ Thumbs.db
 *.key
 *.enc.json
 *.map.json
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example

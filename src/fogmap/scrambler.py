@@ -1,17 +1,16 @@
-"""Non-linear, context-disrupting reversible document scrambler.
+"""Reversible scrambler for fragmented, associative prose.
 
-Transforms a document's surface structure by:
-1. Reordering semantic chunks across paragraphs/topics with a bias against
-   sequential and causal order.
-2. Stripping leading logical connectives from the *display* text (while
-   preserving the exact original slice in ``RestoreMap``).
-3. Interleaving neutral, context-free sensory noise fragments (without meta-markers).
-4. Connecting dangling clauses directly into unrelated fragments.
+The transformation aims for abrupt context shifts, associative echoes, and
+unstable causal flow. It is a creative writing effect, not a model of any
+person or mental health condition. Original content remains recoverable from
+the ``RestoreMap``.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
+import math
 import random
 import re
 import secrets
@@ -166,10 +165,20 @@ _EN_INLINE_PIVOTS: tuple[str, ...] = (
 
 # ── Scrambling parameters & heuristics ────────────────────────────────────────
 
-# Documents up to 64 chunks use exact O(N^2 log N) scoring; larger documents switch
-# to O(N) topic-bucket sampling to keep novel-length inputs sub-second.
+# Small documents score every remaining chunk; large documents sample from topic
+# buckets. Both paths use bounded local search after construction.
 _EXHAUSTIVE_REORDER_THRESHOLD = 64
 _CANDIDATE_SAMPLE_SIZE = 24
+_ASSOCIATION_TOKEN_RE = re.compile(r"[a-z]{3,}|[\uac00-\ud7a3]{2,}", re.IGNORECASE)
+_ASSOCIATION_STOPWORDS = frozenset(
+    {
+        "about", "after", "again", "also", "been", "being", "between", "could",
+        "from", "have", "into", "just", "more", "most", "over", "same", "some",
+        "such", "than", "that", "their", "them", "then", "there", "these", "they",
+        "this", "those", "through", "under", "very", "were", "what", "when", "where",
+        "which", "while", "with", "would",
+    }
+)
 
 # Probability of inserting a noise fragment after each semantic content chunk.
 _NOISE_INSERTION_PROB: dict[ScrambleLevel, float] = {1: 0.25, 2: 0.48, 3: 0.78}
@@ -438,14 +447,225 @@ def _reorder_non_linear(
     level: ScrambleLevel,
     rng: random.Random,
 ) -> list[Chunk]:
-    """Reorder semantic chunks via topic jumping and causal/temporal disruption."""
+    """Search for a high-disruption ordering using stochastic starts and annealing.
+
+    Greedy construction alone makes every decision from the immediately previous
+    chunk, which can produce repetitive local patterns. Multiple independently
+    constructed paths followed by bounded simulated annealing explore a much
+    larger set of permutations while keeping runtime linear in document size.
+    """
     if len(chunks) <= 1:
         return list(chunks)
 
     topics = _assign_topics(chunks, level)
-    if len(chunks) <= _EXHAUSTIVE_REORDER_THRESHOLD:
-        return _reorder_non_linear_exhaustive(chunks, topics, level, rng)
-    return _reorder_non_linear_bucketed(chunks, topics, level, rng)
+    association_tokens, association_weights = _build_association_index(chunks)
+    size = len(chunks)
+    restarts = 4 if size <= 10_000 else 2
+    proposals = min(30_000, max(96, size * 3))
+    best_order: list[Chunk] | None = None
+    best_score = float("-inf")
+
+    for _ in range(restarts):
+        if size <= _EXHAUSTIVE_REORDER_THRESHOLD:
+            initial = _reorder_non_linear_exhaustive(chunks, topics, level, rng)
+        else:
+            initial = _reorder_non_linear_bucketed(chunks, topics, level, rng)
+        candidate = _anneal_order(
+            initial,
+            topics,
+            association_tokens,
+            association_weights,
+            level,
+            rng,
+            proposals,
+        )
+        score = _order_quality(
+            candidate, topics, association_tokens, association_weights, level
+        )
+        if score > best_score:
+            best_order = candidate
+            best_score = score
+
+    return best_order if best_order is not None else list(chunks)
+
+
+def _build_association_index(
+    chunks: list[Chunk],
+) -> tuple[dict[str, frozenset[str]], dict[str, float]]:
+    """Index nontrivial words and weight rare words as weak associative echoes."""
+    tokens_by_id: dict[str, frozenset[str]] = {}
+    document_frequency: Counter[str] = Counter()
+    for chunk in chunks:
+        tokens = frozenset(
+            token
+            for token in _ASSOCIATION_TOKEN_RE.findall(chunk.text.casefold())
+            if token not in _ASSOCIATION_STOPWORDS
+        )
+        tokens_by_id[chunk.id] = tokens
+        document_frequency.update(tokens)
+
+    normalizer = math.log1p(len(chunks))
+    weights = {
+        token: math.log((len(chunks) + 1) / (frequency + 1)) / normalizer
+        for token, frequency in document_frequency.items()
+    }
+    return tokens_by_id, weights
+
+
+def _transition_quality(
+    left: Chunk,
+    right: Chunk,
+    left_topic: int,
+    right_topic: int,
+    association_tokens: dict[str, frozenset[str]],
+    association_weights: dict[str, float],
+    level: ScrambleLevel,
+) -> float:
+    """Score a pair for context disruption with a small lexical echo bonus."""
+    score = 0.0
+    if left_topic != right_topic:
+        score += 2.0
+        echo = sum(
+            association_weights[token]
+            for token in association_tokens[left.id] & association_tokens[right.id]
+        )
+        score += min(echo, 1.5) * 0.8
+    if left.sentence_index == right.sentence_index:
+        score -= 4.0 if level >= 2 else 1.5
+
+    distance = abs(left.order - right.order)
+    if distance > 1:
+        score += min(distance, 16) / 8
+    if right.order == left.order + 1:
+        score -= 6.0
+    elif right.order == left.order - 1:
+        score -= 1.0
+    if right.order < left.order:
+        score += 0.6 * level
+    if left.has_fact and right.has_fact and left_topic != right_topic:
+        score += 1.0
+    if left.kind != right.kind:
+        score += 0.25
+    return score
+
+
+def _order_quality(
+    order: list[Chunk],
+    topics: dict[str, int],
+    association_tokens: dict[str, frozenset[str]],
+    association_weights: dict[str, float],
+    level: ScrambleLevel,
+) -> float:
+    """Measure whole-path disruption rather than only each greedy next step."""
+    return sum(
+        _edge_quality(order, topics, association_tokens, association_weights, i, level)
+        for i in range(len(order) - 1)
+    )
+
+
+def _edge_quality(
+    order: list[Chunk],
+    topics: dict[str, int],
+    association_tokens: dict[str, frozenset[str]],
+    association_weights: dict[str, float],
+    edge: int,
+    level: ScrambleLevel,
+) -> float:
+    """Score one edge in an ordering."""
+    left = order[edge]
+    right = order[edge + 1]
+    return _transition_quality(
+        left,
+        right,
+        topics[left.id],
+        topics[right.id],
+        association_tokens,
+        association_weights,
+        level,
+    )
+
+
+def _anneal_order(
+    initial: list[Chunk],
+    topics: dict[str, int],
+    association_tokens: dict[str, frozenset[str]],
+    association_weights: dict[str, float],
+    level: ScrambleLevel,
+    rng: random.Random,
+    proposals: int,
+) -> list[Chunk]:
+    """Improve a candidate path with bounded swap and short-reversal moves."""
+    current = list(initial)
+    best = list(current)
+    current_score = _order_quality(
+        current, topics, association_tokens, association_weights, level
+    )
+    best_score = current_score
+    size = len(current)
+    if size < 3:
+        return best
+
+    start_temperature = 3.0 + level
+    end_temperature = 0.15
+    max_reversal = min(10, size - 1)
+
+    for step in range(proposals):
+        first = rng.randrange(size - 1)
+        is_swap = rng.random() < 0.72
+        if is_swap:
+            second = rng.randrange(first + 1, size)
+            affected = {
+                edge
+                for edge in (first - 1, first, second - 1, second)
+                if 0 <= edge < size - 1
+            }
+            before = sum(
+                _edge_quality(
+                    current, topics, association_tokens, association_weights, i, level
+                )
+                for i in affected
+            )
+            current[first], current[second] = current[second], current[first]
+            after = sum(
+                _edge_quality(
+                    current, topics, association_tokens, association_weights, i, level
+                )
+                for i in affected
+            )
+        else:
+            span = rng.randint(2, max_reversal)
+            second = min(size - 1, first + span)
+            affected = set(range(max(0, first - 1), min(size - 1, second + 1)))
+            before = sum(
+                _edge_quality(
+                    current, topics, association_tokens, association_weights, i, level
+                )
+                for i in affected
+            )
+            current[first : second + 1] = reversed(current[first : second + 1])
+            after = sum(
+                _edge_quality(
+                    current, topics, association_tokens, association_weights, i, level
+                )
+                for i in affected
+            )
+
+        delta = after - before
+        progress = step / max(1, proposals - 1)
+        temperature = start_temperature * (end_temperature / start_temperature) ** progress
+        accepted = delta >= 0 or rng.random() < math.exp(delta / temperature)
+        if accepted:
+            current_score += delta
+            if current_score > best_score:
+                best = list(current)
+                best_score = current_score
+        else:
+            if is_swap:
+                current[first], current[second] = current[second], current[first]
+            else:
+                current[first : second + 1] = reversed(current[first : second + 1])
+
+    return best
 
 
 def _is_dangling_clause(text: str) -> bool:

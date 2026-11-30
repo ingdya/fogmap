@@ -1,4 +1,4 @@
-"""Reversible non-linear document scrambler and 100% lossless restorer."""
+"""Reversible scrambler for fragmented, associative prose."""
 
 from .crypto import (
     decrypt_restore_map,

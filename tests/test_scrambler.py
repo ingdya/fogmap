@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from fogmap import InvalidOptionsError, decode_document, scramble_document
+import fogmap.scrambler as scrambler_module
+from fogmap import InvalidOptionsError, decode_document, scramble_document, split_document
+from fogmap.scrambler import _EN_NOISE_FRAGMENTS, _build_association_index, _transition_quality
 
 MULTI_TOPIC_DOC = (
     "첫 번째 주제: 2026년 1분기 매출은 9억 2,000만 원으로 전년 대비 14.5% 증가했다. "
@@ -82,6 +84,89 @@ def test_seed_reproducibility_and_auto_seed() -> None:
     assert isinstance(auto.restore_map.seed, int)
     assert auto.restore_map.seed >= 0
     assert decode_document(auto.scrambled_text, auto.restore_map) == MULTI_TOPIC_DOC
+
+
+def test_reordering_explores_many_seeded_permutations() -> None:
+    document = "\n\n".join(
+        f"Section {section}. "
+        + " ".join(
+            f"Record {section}-{item} changed after review, while the team noted "
+            f"{section * item + 17} separate observations."
+            for item in range(4)
+        )
+        for section in range(4)
+    )
+
+    orders = {
+        tuple(
+            node.id
+            for node in scramble_document(document, level=2, seed=seed).restore_map.nodes
+            if node.node_type == "content" and node.display_text
+        )
+        for seed in range(32)
+    }
+    repeated = scramble_document(document, level=2, seed=7)
+    repeated_again = scramble_document(document, level=2, seed=7)
+
+    assert len(orders) >= 20
+    assert repeated.scrambled_text == repeated_again.scrambled_text
+    assert decode_document(repeated.scrambled_text, repeated.restore_map) == document
+
+
+def test_rare_lexical_echo_rewards_distant_context_bridge() -> None:
+    chunks = [
+        chunk
+        for chunk in split_document(
+            "The cobalt lamp flickered.\n\n"
+            "The meeting ended.\n\n"
+            "A cobalt stain spread.",
+            level=1,
+        )
+        if chunk.kind != "boundary"
+    ]
+    tokens, weights = _build_association_index(chunks)
+    source = next(chunk for chunk in chunks if "lamp" in chunk.text)
+    echo = next(chunk for chunk in chunks if "stain" in chunk.text)
+
+    without_echo = _transition_quality(
+        source, echo, 0, 2, tokens, {token: 0.0 for token in weights}, 2
+    )
+    with_echo = _transition_quality(source, echo, 0, 2, tokens, weights, 2)
+
+    assert "cobalt" in tokens[source.id] & tokens[echo.id]
+    assert with_echo > without_echo
+
+
+def test_identical_source_and_noise_text_restore_without_ambiguity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repeated_fragment = _EN_NOISE_FRAGMENTS[0]
+    monkeypatch.setattr(
+        scrambler_module,
+        "_EN_NOISE_FRAGMENTS",
+        (repeated_fragment,),
+    )
+    document = "Opening note. " + (repeated_fragment + " ") * 8 + "Closing note."
+
+    result = scramble_document(document, level=1, seed=19)
+    matching_content = [
+        node
+        for node in result.restore_map.nodes
+        if node.node_type == "content" and node.text.strip() == repeated_fragment
+    ]
+    matching_noise = [
+        node
+        for node in result.restore_map.nodes
+        if node.node_type == "noise" and node.text == repeated_fragment
+    ]
+
+    assert matching_content
+    assert matching_noise
+    assert result.scrambled_text.count(repeated_fragment) == len(matching_content) + len(
+        matching_noise
+    )
+    assert len({node.id for node in result.restore_map.nodes}) == len(result.restore_map.nodes)
+    assert decode_document(result.scrambled_text, result.restore_map) == document
 
 
 def test_scrambled_text_has_no_inline_map_markers() -> None:

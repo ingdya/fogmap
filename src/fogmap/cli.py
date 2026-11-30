@@ -52,8 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fogmap",
         description=(
-            "Reversible non-linear document scrambler with 100% lossless restoration "
-            "and encrypted RestoreMap support."
+            "Create fragmented, associative prose with abrupt context shifts, "
+            "then restore the exact original from its RestoreMap."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)

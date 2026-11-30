@@ -3,18 +3,18 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![mypy: strict](https://img.shields.io/badge/mypy-strict-green.svg)](https://mypy.readthedocs.io/)
-[![tests: 49 passed](https://img.shields.io/badge/tests-49%20passed-brightgreen.svg)](#)
+[![CI](https://github.com/ingdya/fogmap/actions/workflows/ci.yml/badge.svg)](https://github.com/ingdya/fogmap/actions/workflows/ci.yml)
 
-**원본 문서의 사실·수치·날짜·고유명사를 단 한 글자도 훼손하지 않으면서**,  
-문서의 구성·논리 흐름·인과 순서를 **문맥 단절·주제 점프·단편 교차** 기법으로 재구성하는  
-**100% 무손실 가역 문서 변환기**입니다.
+**문맥은 끊기고 연상은 옆길로 도약하며, 인과와 시간 순서는 뒤섞이는** 문체를 만드는
+**비선형 연상 문체 스크램블러**입니다. 원문의 사실·수치·날짜·고유명사는 보존하고,
+문장과 절의 순서·접속·간격을 재구성해 창작물에 쓸 수 있는 파편적이고 불안정한 흐름을 만듭니다.
 
-동반 생성되는 `RestoreMap`(JSON 또는 AES-256-GCM 암호화 맵)을 통해  
-원본과 **문자·공백·개행(`\n` / `\r\n`) 단위로 100% 동일하게 복원**하고 SHA-256 무결성을 검증합니다.
+변환과 함께 생성되는 `RestoreMap`(JSON, 선택적으로 AES-256-GCM 암호화)을 이용해
+원문을 문자·공백·개행(`\n` / `\r\n` / `\r`) 단위로 완전히 복원하고 SHA-256 무결성을 검증합니다.
 
-> **설계 원칙** — "문맥 단절, 주제 점프, 인과관계 비약, 단편 교차, 무관한 감각 단편 삽입"이라는  
-> **구조적·문체적 변환 규칙**으로 구현되었습니다.  
-> 특정 개인·집단·질환을 조롱하거나 비하하는 용도로 사용하지 마십시오.
+> **표현 범위** — 이 도구는 조현병 당사자의 글쓰기를 재현하거나 정신질환을 모델링하지 않습니다.
+> 조현병을 비롯한 정신질환의 경험과 표현은 사람마다 다르며 하나의 문체로 환원할 수 없습니다.
+> Fogmap은 창작을 위해 **문맥 단절·연상 도약·인과 흐름의 급격한 전환**을 조합하는 문체 변환기입니다.
 
 ---
 
@@ -25,7 +25,7 @@
 - [설치](#설치)
 - [CLI 사용법](#cli-사용법)
 - [Python 라이브러리 사용법](#python-라이브러리-사용법)
-- [난독화 강도 레벨](#난독화-강도-레벨)
+- [연상 교란 강도](#연상-교란-강도)
 - [모듈 구조](#모듈-구조)
 - [성능](#성능)
 - [보안 및 복원 주의사항](#보안-및-복원-주의사항)
@@ -43,13 +43,14 @@
     │  숫자·날짜·URL·이메일·약어·괄호 내부 보호
     │
     ▼  [scrambler.py] 비선형 재구성
-    │  ① 주제 점프 & 인터리빙 (다른 문단의 조각 교차 배치)
-    │  ② 인과·시간 순서 파괴 (결론 → 원인 역순, 원거리 편향)
-    │  ③ 논리 접속어 약화 (따라서/결론적으로/However 등 제거)
-    │  ④ 감각·일상 단편 삽입 (맥락 무관 중립 단편, 도입 표지 없음)
-    │  ⑤ 미완성 절 강제 연결 (콤마·접속 어미 → 무관한 내용 직접 이어붙임)
+    │  ① 다중 초안 탐색 + 국소 최적화 (swap·구간 역전으로 순서 후보 확장)
+    │  ② 연상 에코를 남기는 주제 점프 (희귀 어휘의 약한 연결 + 문맥 단절)
+    │  ③ 인과·시간 순서 교란 (원거리 편향, 역순·비선형 배치)
+    │  ④ 논리 접속어 약화 (따라서/결론적으로/However 등 제거)
+    │  ⑤ 감각·일상 단편 삽입 및 문장 간격 변주
+    │  ⑥ 미완성 절 연결 (콤마·접속 어미 다음에 다른 맥락을 이어 배치)
     │
-    ├──▶ 난독화 텍스트 (scrambled.txt)  ← 메타데이터·마커 없음
+    ├──▶ 스크램블 텍스트 (scrambled.txt)  ← 메타데이터·마커 없음
     │
     └──▶ [crypto.py] RestoreMap 직렬화
          원본 조각 ID/text/order/offset + 노이즈 추적
@@ -117,7 +118,7 @@ Python **3.11 이상**이 필요합니다.
 
 ```bash
 # 저장소 클론
-git clone https://github.com/your-username/fogmap.git
+git clone https://github.com/ingdya/fogmap.git
 cd fogmap
 
 # 가상환경 생성 및 활성화
@@ -161,9 +162,9 @@ fogmap encode report.txt \
 | 옵션 | 설명 |
 |---|---|
 | `input_path` | 변환할 UTF-8 원본 파일 경로 |
-| `--out` | 난독화된 출력 파일 경로 |
+| `--out` | 스크램블된 출력 파일 경로 |
 | `--map-out` | RestoreMap 출력 경로 |
-| `--level 1\|2\|3` | 난독화 강도 (기본값: `2`) |
+| `--level 1\|2\|3` | 연상 교란 강도 (기본값: `2`) |
 | `--seed INT` | 재현 가능한 정수 시드 (미지정 시 보안 랜덤 생성) |
 | `--encrypt-key-file PATH` | RestoreMap 암호화용 키 파일 경로 |
 | `--key TEXT` | RestoreMap 암호화용 인라인 키 |
@@ -283,7 +284,7 @@ except InvalidRestoreMapError as e:
 
 ---
 
-## 난독화 강도 레벨
+## 연상 교란 강도
 
 | Level | 명칭 | 분할 단위 | 주요 동작 |
 |:---:|---|---|---|
@@ -309,9 +310,9 @@ src/fogmap/
 ├── __main__.py      # python -m fogmap 엔트리포인트
 ├── models.py        # Chunk, MapNode, RestoreMap, 예외 계층 (frozen dataclass)
 ├── splitter.py      # 100% 무손실 문단/문장/절/구 분할 · 팩트 토큰 보호
-├── scrambler.py     # 비선형 주제 점프 · 접속어 약화 · 감각 단편 삽입
-│                    #   └─ ≤64 조각: O(N² log N) 전수 평가
-│                    #   └─ >64 조각: O(N) 토픽 버킷 샘플링
+├── scrambler.py     # 연상 에코 · 다중 초안/모의 담금질 · 접속 약화 · 단편 삽입
+│                    #   └─ 작은 문서: 전체 후보 점수화, 큰 문서: 토픽 버킷 샘플링
+│                    #   └─ 전 구간: 제한된 swap/구간 역전 탐색
 ├── decoder.py       # 노이즈 제거 · 순서 재조립 · 오프셋/SHA-256 무결성 검증
 ├── crypto.py        # JSON 직렬화 · Scrypt + AES-256-GCM 암호화/복호화
 └── cli.py           # encode / decode / verify CLI 파서 · UTF-8 바이트 I/O
@@ -354,12 +355,12 @@ tests/
 
 ### RestoreMap 보관
 
-난독화된 출력 파일(`scrambled.txt`)에는 메타데이터·마커가 전혀 포함되지 않는 대신,
+스크램블된 출력 파일(`scrambled.txt`)에는 메타데이터·마커가 전혀 포함되지 않는 대신,
 `RestoreMap`에 원본 조각의 **원문(`text`)과 오프셋**이 기록됩니다.
 
 ```
 ⚠️  기밀 문서를 다룰 때는 반드시 --encrypt-key-file 또는 --key 로
-    RestoreMap을 암호화하고, 키를 난독화 파일과 분리 보관하세요.
+    RestoreMap을 암호화하고, 키를 스크램블 파일과 분리 보관하세요.
 ```
 
 | 항목 | 위험 시나리오 | 대응 |

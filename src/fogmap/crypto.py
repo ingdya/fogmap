@@ -32,6 +32,7 @@ _SCRYPT_P = 1
 _SALT_LEN = 16
 _NONCE_LEN = 12
 _KEY_LEN = 32
+_MAX_SCRYPT_MEMORY = 16 * 1024 * 1024
 
 
 def _normalize_key_bytes(key: str | bytes) -> bytes:
@@ -73,8 +74,8 @@ def _b64_decode(data: object, field_name: str) -> bytes:
 def _validate_scrypt_params(params: object) -> tuple[int, int, int, bytes]:
     """Validate Scrypt parameters against safe memory bounds and decode the salt.
 
-    `n` must be a power of 2 in [1024, 2**20] to prevent DoS from malicious maps
-    requesting gigabytes of Scrypt memory.
+    Bound the combined parameters, since limiting each value independently can
+    still allow a hostile map to request an excessive amount of memory.
     """
     if not isinstance(params, dict):
         raise DecryptionError("Encrypted RestoreMap 'kdf_params' must be an object.")
@@ -90,14 +91,16 @@ def _validate_scrypt_params(params: object) -> tuple[int, int, int, bytes]:
     r = _require_param_int("r")
     p = _require_param_int("p")
 
-    if n < 1024 or n > 2**20 or (n & (n - 1)) != 0:
+    if n < 1024 or n > 2**17 or (n & (n - 1)) != 0:
         raise DecryptionError("Scrypt parameter 'n' is out of safe bounds.")
-    if not (1 <= r <= 32) or not (1 <= p <= 16):
+    if not (1 <= r <= 8) or not (1 <= p <= 4):
         raise DecryptionError("Scrypt parameters 'r' or 'p' are out of safe bounds.")
+    if 128 * n * r > _MAX_SCRYPT_MEMORY:
+        raise DecryptionError("Scrypt parameters exceed the maximum memory allowance.")
 
     salt = _b64_decode(p_map.get("salt"), "kdf_params.salt")
-    if len(salt) < 8:
-        raise DecryptionError("Encrypted RestoreMap salt is too short.")
+    if len(salt) != _SALT_LEN:
+        raise DecryptionError(f"Encrypted RestoreMap salt must be {_SALT_LEN} bytes.")
     return n, r, p, salt
 
 
